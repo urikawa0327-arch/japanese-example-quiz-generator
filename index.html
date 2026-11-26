@@ -214,6 +214,26 @@
                             </div>
                         </div>
 
+                        <!-- 語彙テスト出題形式の選択（「語彙・言葉」選択時のみ表示） -->
+                        <div id="vocabQuizTypeContainer" class="hidden bg-indigo-50/70 p-3 rounded-lg border border-indigo-100 space-y-1.5 transition-all duration-200">
+                            <label for="vocabQuizType" class="block text-xs font-bold text-indigo-900 flex items-center justify-between">
+                                <span class="flex items-center gap-1.5">
+                                    <i data-lucide="help-circle" class="w-3.5 h-3.5 text-indigo-600"></i>
+                                    語彙テストの出題形式
+                                </span>
+                                <span class="text-[10px] font-normal text-indigo-600 bg-white px-1.5 py-0.5 rounded border border-indigo-200">JLPT対応</span>
+                            </label>
+                            <select id="vocabQuizType" class="w-full px-2.5 py-2 text-xs font-medium border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition bg-white text-slate-800">
+                                <option value="collocation" selected>コロケーション穴埋め（前後の結びつき語を問う）</option>
+                                <option value="synonym">言い換え類義（下線部とほぼ同じ意味を選ぶ）</option>
+                                <option value="usage">用法（正しく使われている文を選ぶ）</option>
+                                <option value="cloze">文脈規定（対象の単語そのものを穴埋め）</option>
+                            </select>
+                            <p class="text-[10px] text-indigo-700/80 leading-relaxed" id="vocabQuizTypeDesc">
+                                ※検索語句は問題文に残し、結びつく前後の語（助詞・名詞・動詞等）を4択で問います。
+                            </p>
+                        </div>
+
                         <!-- 検索キーワード -->
                         <div>
                             <div class="flex items-center justify-between mb-1">
@@ -636,6 +656,9 @@
         const clearResultsBtn = document.getElementById('clearResultsBtn');
         const historyList = document.getElementById('historyList');
         const savedCount = document.getElementById('savedCount');
+        const vocabQuizTypeContainer = document.getElementById('vocabQuizTypeContainer');
+        const vocabQuizTypeSelect = document.getElementById('vocabQuizType');
+        const vocabQuizTypeDesc = document.getElementById('vocabQuizTypeDesc');
 
         const activeLevelBadge = document.getElementById('activeLevelBadge');
         const activeTypeBadge = document.getElementById('activeTypeBadge');
@@ -692,7 +715,35 @@
 
         function setItemType(val) {
             const radio = document.querySelector(`input[name="itemType"][value="${val}"]`);
-            if (radio) radio.checked = true;
+            if (radio) {
+                radio.checked = true;
+                updateVocabQuizTypeUI();
+            }
+        }
+
+        // 語彙テスト出題形式のUI表示・説明文更新
+        function updateVocabQuizTypeUI() {
+            if (!vocabQuizTypeContainer) return;
+            const isVocab = getItemType() === '語彙・言葉';
+            if (isVocab) {
+                vocabQuizTypeContainer.classList.remove('hidden');
+            } else {
+                vocabQuizTypeContainer.classList.add('hidden');
+            }
+            updateVocabQuizTypeDesc();
+            lucide.createIcons();
+        }
+
+        function updateVocabQuizTypeDesc() {
+            if (!vocabQuizTypeSelect || !vocabQuizTypeDesc) return;
+            const val = vocabQuizTypeSelect.value;
+            const descMap = {
+                'collocation': '※検索語句は問題文に残し、結びつく前後の語（助詞・名詞・動詞等）を4択で問います。',
+                'synonym': '※文中の下線部・対象語とほぼ同じ意味を表す表現・短文を4択から選ばせます。',
+                'usage': '※対象の語彙が文中で最も自然・正しく使われている文を4択から選ばせます。',
+                'cloze': '※従来の形式。文中の空欄（ ）に入る対象語そのものを4択から選ばせます。'
+            };
+            vocabQuizTypeDesc.textContent = descMap[val] || '';
         }
 
         // ---- 初期化処理 ----
@@ -701,6 +752,15 @@
             updateApiKeyUI();
             updateHistoryUI();
             setupPresetChips();
+
+            // 種別ラジオボタン変更時のリスナー
+            document.querySelectorAll('input[name="itemType"]').forEach(r => {
+                r.addEventListener('change', updateVocabQuizTypeUI);
+            });
+            if (vocabQuizTypeSelect) {
+                vocabQuizTypeSelect.addEventListener('change', updateVocabQuizTypeDesc);
+            }
+            updateVocabQuizTypeUI();
         }
 
         // ---- APIキー関連モーダル・UI制御 ----
@@ -996,8 +1056,8 @@
             }
         });
 
-        // ---- プロンプト構築（ユーザー指定プロンプトに完全準拠） ----
-        function buildPrompt(keyword, itemType, level, context, count) {
+        // ---- プロンプト構築（ユーザー指定プロンプトに完全準拠・出題形式対応） ----
+        function buildPrompt(keyword, itemType, level, context, count, vocabQuizType = 'collocation') {
             const isGrammar = itemType === '文法・文型';
             const typeSpecificRule = isGrammar
                 ? `   - 【項目種別：文法・文型】
@@ -1006,11 +1066,65 @@
      * 「確認テスト」では、前後の接続や活用形の誤用（例：ナイ形とタ形の混同など）を正しく見分ける穴埋め問題を作成してください。`
                 : `   - 【項目種別：語彙・言葉】
      * 単語の品詞（名詞、な形容詞、い形容詞、自動詞/他動詞など）に即した自然な用法とコロケーション（よく一緒に使われる助詞や語句）を提示してください。
-     * 単なる機械的置換を避け、その語彙本来の意味や文脈に合った自然な使い方を「指導のポイント」で解説してください。
-     * 「確認テスト」では、文脈に合った正しい語彙・品詞の使い分けを問う穴埋め問題を作成してください。`;
+     * 単なる機械的置換を避け、その語彙本来の意味や文脈に合った自然な使い方を「指導のポイント」で解説してください。`;
+
+            let quizRule = '';
+            let quizInstruction = '（ ）に入る最も適切なものを 1・2・3・4 から一つ選んでください。';
+            let quizFormat = '問1. {穴埋め問題文}\n  1. {選択肢1} 2. {選択肢2} 3. {選択肢3} 4. {選択肢4}';
+
+            if (isGrammar) {
+                quizRule = `6. **確認テストの作成（文法・文型穴埋め形式）**:
+   - 生成した例文をベースに、指定項目（${keyword}）の定着度を測る「4択の穴埋め問題」を例文と同数作成してください。
+   - 前後の接続や活用形の誤用（例：ナイ形とタ形の誤用、テ形の接続誤りなど）を見分けるダミー選択肢を入れてください。`;
+                quizInstruction = '（ ）に入る最も適切なものを 1・2・3・4 から一つ選んでください。';
+                quizFormat = '問1. {穴埋め問題文}\n  1. {選択肢1} 2. {選択肢2} 3. {選択肢3} 4. {選択肢4}';
+            } else {
+                // 語彙・言葉の場合
+                if (vocabQuizType === 'collocation') {
+                    quizRule = `6. **確認テストの作成（共起・コロケーション穴埋め形式）**:
+   - 生成した例文をベースに、指定項目（${keyword}）の定着度を測る「4択の穴埋め問題」を例文と同数作成してください。
+   - **【最重要ルール】**: 検索語句（${keyword}）そのものは**問題文の中にそのまま残してください**。空欄（ ）にするのは、検索語句と結びつく**前後の語句（よく一緒に使われる助詞、名詞、動詞、形容詞など）**にしてください。正解が「${keyword}」そのものになってはいけません。
+   - 誤答の3つの選択肢（ダミー）には、学習者がよく間違えやすい助詞や、不自然な組み合わせとなる別の語を入れてください。
+   - 【例】「身近」の場合：
+     * 問題文：コンビニは、私たちの生活 （　　） とても身近な存在です。
+     * 選択肢：1. に 2. で 3. を 4. と （正解：1 / 助詞「に」との結びつきを問う）
+     * 問題文：先生は 身近な （　　） を出して、分かりやすく教えてくれた。
+     * 選択肢：1. 例 2. 訳 3. 理由 4. 答え （正解：1 / 「身近な例」という連語を問う）`;
+                    quizInstruction = '（ ）に入る最も適切なものを 1・2・3・4 から一つ選んでください。';
+                    quizFormat = `問1. {検索語「${keyword}」を含み、結びつく前後の語・助詞を空欄（ ）にした問題文}\n  1. {選択肢1} 2. {選択肢2} 3. {選択肢3} 4. {選択肢4}`;
+                } else if (vocabQuizType === 'synonym') {
+                    quizRule = `6. **確認テストの作成（JLPT言い換え類義形式）**:
+   - 生成した例文をベースに、指定項目（${keyword}）を含む文を作成し、括弧（${keyword}）の語句と**ほぼ同じ意味・ニュアンスを持つ表現・短文を4択から選ぶ問題**を例文と同数作成してください。
+   - 正解は、学習者が理解しやすい平易な日本語の言い換えや類義語にしてください。誤答の3つは意味の異なる表現にしてください。
+   - 【例】「身近」の場合：
+     * 問題文：この問題は、私たちにとってとても（身近な）ことです。
+     * 選択肢：1. よく知っていて関係が深い 2. 値段が安くて買いやすい 3. 簡単ですぐに終わる 4. 新しくて見たことがない （正解：1）`;
+                    quizInstruction = '（ ）の言葉とだいたい同じ意味の文・表現を 1・2・3・4 から一つ選んでください。';
+                    quizFormat = `問1. {「（${keyword}）」を含む文}\n  1. {言い換え選択肢1} 2. {言い換え選択肢2} 3. {言い換え選択肢3} 4. {言い換え選択肢4}`;
+                } else if (vocabQuizType === 'usage') {
+                    quizRule = `6. **確認テストの作成（JLPT用法形式）**:
+   - 指定項目（${keyword}）が**文中で最も自然かつ正しく使われている文を4択から1つ選ぶ問題**を作成してください。
+   - 4つの選択肢それぞれに独立した短い文（15〜30文字程度）を作成し、その中の1つだけが「${keyword}」の本来の語義・品詞・コロケーションに完璧に合致した正しい文、残りの3つは「学習者がよくやってしまう不自然な誤用文（似た別の言葉を使うべき文）」にしてください。
+   - 【例】「身近」の場合：
+     * 問題文：次の言葉の使い方として最もよいものを 1・2・3・4 から一つ選んでください。【身近】
+     * 選択肢：
+       1. 彼はいつも身近に勉強していて感心する。 （×「熱心に」の誤用）
+       2. スマートフォンは現代人にとって最も身近な道具だ。 （○正解）
+       3. 今日の天気はとても身近で気持ちがいい。 （×「快適で」の誤用）
+       4. 私の家から学校までは歩いて5分と身近だ。 （×「近くて」の誤用）`;
+                    quizInstruction = '次の言葉の使い方として最もよいものを 1・2・3・4 から一つ選んでください。';
+                    quizFormat = `問1. 【${keyword}】\n  1. {短文1} 2. {短文2} 3. {短文3} 4. {短文4}`;
+                } else {
+                    quizRule = `6. **確認テストの作成（JLPT文脈規定・穴埋め形式）**:
+   - 生成した例文をベースに、空欄（ ）に入る対象項目（${keyword}）を4択から選ぶ穴埋め問題を例文と同数作成してください。
+   - 誤答の選択肢（ダミー）にも、文脈や品詞で迷いやすい別の語彙を入れてください。`;
+                    quizInstruction = '（ ）に入る最も適切なものを 1・2・3・4 から一つ選んでください。';
+                    quizFormat = `問1. {穴埋め問題文}\n  1. {選択肢1} 2. {選択肢2} 3. {選択肢3} 4. {選択肢4}`;
+                }
+            }
 
             return `あなたは日本語教育（日本語教師）のプロフェッショナルです。
-留学生などの日本語学習者に向けて、指定された「${itemType}」を使った例文と、学習内容を確認するための「穴埋めテスト問題」を作成してください。
+留学生などの日本語学習者に向けて、指定された「${itemType}」を使った例文と、学習内容を確認するための「テスト問題」を作成してください。
 
 ### 【入力条件】
 - 検索・対象項目: ${keyword}
@@ -1039,8 +1153,7 @@ ${typeSpecificRule}
    - 生成の途中で誤字や表現の違和感に気づいた場合でも、修正メモを書くのではなく、学習者に提示する**最終的な決定文・完成形のみ**を直接出力してください。
 5. **自然で実用的な文脈**:
    - 単なる語句の機械的挿入（例：「〜を正しく使う」等）ではなく、その語彙・文法の本来の語義・コロケーション・文脈に沿った、留学生が実際の生活や教室でそのまま使える自然な日本語にしてください。
-6. **確認テストの作成**:
-   - 生成した例文をベースに、指定項目（${keyword}）の定着度を測る「4択の穴埋め問題」を例文と同数作成してください。誤答の選択肢（ダミー）も学習者がよく間違えやすい文法・形態（例：ナイ形とタ形の誤用など）を入れてください。
+${quizRule}
 
 ---
 
@@ -1057,10 +1170,9 @@ ${typeSpecificRule}
 ---
 
 #### ■ 理解度確認テスト（学生用）
-（ ）に入る最も適切なものを 1・2・3・4 から一つ選んでください。
+${quizInstruction}
 
-問1. {穴埋め問題文}
-  1. {選択肢1} 2. {選択肢2} 3. {選択肢3} 4. {選択肢4}
+${quizFormat}
 
 問2. ...
 
@@ -1084,6 +1196,7 @@ ${typeSpecificRule}
             }
 
             const itemType = getItemType();
+            const vocabQuizType = vocabQuizTypeSelect ? vocabQuizTypeSelect.value : 'collocation';
             const level = jlptLevelSelect.value;
             const context = contextCategorySelect.value;
             const count = parseInt(sentenceCountSelect.value, 10) || 3;
@@ -1098,6 +1211,7 @@ ${typeSpecificRule}
                     currentData = {
                         keyword,
                         itemType,
+                        vocabQuizType: itemType === '語彙・言葉' ? vocabQuizType : null,
                         level,
                         context,
                         count,
@@ -1123,7 +1237,8 @@ ${typeSpecificRule}
             errorState.classList.add('hidden');
             loadingState.classList.remove('hidden');
 
-            loadingTitle.textContent = `Gemini AI で「${keyword}」(${itemType}) の例文とテストを生成中...`;
+            const quizTypeLabel = itemType === '語彙・言葉' ? ` (${vocabQuizTypeSelect ? vocabQuizTypeSelect.options[vocabQuizTypeSelect.selectedIndex].text.split('（')[0] : ''})` : '';
+            loadingTitle.textContent = `Gemini AI で「${keyword}」(${itemType}${quizTypeLabel}) の例文とテストを生成中...`;
             loadingSubtitle.textContent = `レベル: ${level} ｜ 利用場面: ${context} に適した自然な日本語を構成しています`;
             
             // 生成ボタンを隠し、中断ボタンを表示
@@ -1133,7 +1248,7 @@ ${typeSpecificRule}
             currentAbortController = new AbortController();
 
             try {
-                const result = await fetchFromGemini(apiKey, keyword, itemType, level, context, count, currentAbortController.signal);
+                const result = await fetchFromGemini(apiKey, keyword, itemType, level, context, count, currentAbortController.signal, vocabQuizType);
 
                 // 生成結果の末尾にも使用モデルを明記
                 const fullText = result.text.includes('*使用モデル:') 
@@ -1143,6 +1258,7 @@ ${typeSpecificRule}
                 currentData = {
                     keyword,
                     itemType,
+                    vocabQuizType: itemType === '語彙・言葉' ? vocabQuizType : null,
                     level,
                     context,
                     count,
@@ -1194,7 +1310,7 @@ ${typeSpecificRule}
         if (loadingAbortBtn) loadingAbortBtn.addEventListener('click', abortGeneration);
 
         // ---- Gemini API 呼び出し（利用可能モデルの動的自動検出＆生成 / 中断・タイムアウト対応） ----
-        async function fetchFromGemini(rawApiKey, keyword, itemType, level, context, count, externalSignal) {
+        async function fetchFromGemini(rawApiKey, keyword, itemType, level, context, count, externalSignal, vocabQuizType = 'collocation') {
             const apiKey = (rawApiKey || '').replace(/["'\r\n\s]/g, '');
             if (!apiKey) {
                 throw new Error("Gemini APIキーが設定されていません。右上の「Gemini API 設定」からキーを入力してください。");
@@ -1204,7 +1320,7 @@ ${typeSpecificRule}
                 throw new Error("中断されました");
             }
 
-            const prompt = buildPrompt(keyword, itemType, level, context, count);
+            const prompt = buildPrompt(keyword, itemType, level, context, count, vocabQuizType);
 
             // 利用可能な高速モデル一覧を取得（v1betaのみ・キャッシュ対応）
             const availableModels = await getAvailableModels(apiKey);
@@ -1296,10 +1412,18 @@ ${typeSpecificRule}
         function renderOutput(data) {
             // バッジ更新
             if (activeTypeBadge) {
-                activeTypeBadge.textContent = data.itemType || '文法・文型';
-                activeTypeBadge.className = data.itemType === '語彙・言葉'
-                    ? "text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-bold"
-                    : "text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-bold";
+                const isVocab = data.itemType === '語彙・言葉';
+                const vocabTypeLabels = {
+                    'collocation': 'コロケーション',
+                    'synonym': '言い換え類義',
+                    'usage': '用法',
+                    'cloze': '文脈規定'
+                };
+                const subLabel = isVocab && data.vocabQuizType ? ` (${vocabTypeLabels[data.vocabQuizType] || data.vocabQuizType})` : '';
+                activeTypeBadge.textContent = (data.itemType || '文法・文型') + subLabel;
+                activeTypeBadge.className = isVocab
+                    ? "text-xs bg-blue-100 text-blue-700 px-2.5 py-0.5 rounded-full font-bold"
+                    : "text-xs bg-purple-100 text-purple-700 px-2.5 py-0.5 rounded-full font-bold";
                 activeTypeBadge.classList.remove('hidden');
             }
             activeLevelBadge.textContent = data.level;
@@ -1420,10 +1544,18 @@ ${typeSpecificRule}
             }
 
             historyList.innerHTML = '';
+            const vocabTypeLabels = {
+                'collocation': 'コロケーション',
+                'synonym': '類義',
+                'usage': '用法',
+                'cloze': '文脈'
+            };
             savedItems.forEach((item, idx) => {
                 const el = document.createElement('div');
                 el.className = "flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 border border-slate-100 group transition cursor-pointer";
-                const typeLabel = item.itemType === '語彙・言葉' ? '語彙' : '文法';
+                const typeLabel = item.itemType === '語彙・言葉' 
+                    ? (item.vocabQuizType ? `語彙・${vocabTypeLabels[item.vocabQuizType] || '語彙'}` : '語彙')
+                    : '文法';
                 const typeClass = item.itemType === '語彙・言葉' ? 'bg-blue-50 text-blue-600' : 'bg-purple-50 text-purple-600';
                 el.innerHTML = `
                     <div class="flex-grow min-w-0" data-idx="${idx}">
@@ -1444,6 +1576,10 @@ ${typeSpecificRule}
                     currentData = savedItems[idx];
                     keywordInput.value = currentData.keyword;
                     if (currentData.itemType) setItemType(currentData.itemType);
+                    if (currentData.vocabQuizType && vocabQuizTypeSelect) {
+                        vocabQuizTypeSelect.value = currentData.vocabQuizType;
+                        updateVocabQuizTypeDesc();
+                    }
                     jlptLevelSelect.value = currentData.level;
                     if (currentData.context) contextCategorySelect.value = currentData.context;
                     if (currentData.count) sentenceCountSelect.value = currentData.count;
@@ -1468,6 +1604,8 @@ ${typeSpecificRule}
         // 1. 入力と結果をすべてリセット
         resetAllBtn.addEventListener('click', () => {
             generatorForm.reset();
+            if (vocabQuizTypeSelect) vocabQuizTypeSelect.value = 'collocation';
+            updateVocabQuizTypeUI();
             clearOutputView();
             showToast("入力と生成結果をリセットしました");
         });
